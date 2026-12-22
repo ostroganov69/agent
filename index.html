@@ -264,7 +264,7 @@ async function api(body, signal) {
   let r;
   try {
     r = await fetch(S.cfg.base.replace(/\/+$/, '') + '/chat/completions', {method:'POST', signal, headers:{'Content-Type':'application/json', Authorization:'Bearer ' + S.cfg.key}, body:JSON.stringify(body)});
-  } catch (e) { if (e.name === 'AbortError') throw e; throw Error('Нет связи с моделью. Проверь интернет и адрес API в настройках.') }
+  } catch (e) { if (e.name === 'AbortError') throw e; throw Error('Нет связи с моделью. Проверь интернет, ключ и адрес API: в настройках есть кнопка «Проверить связь».') }
   const d = await r.json().catch(() => null);
   const err = d?.error || d?.choices?.[0]?.error;
   if (!r.ok || err || !d?.choices?.[0]?.message) {
@@ -508,7 +508,8 @@ $('check').onclick = async () => {
   const out = $('checkOut'), base = $('sBase').value.trim().replace(/\/+$/, ''); out.textContent = 'Проверяю…';
   const t = async (name, url, opt, good) => { try { const r = await fetch(url, opt); return (good(r) ? '✓ ' : '✗ ') + name + (good(r) ? ': работает' : ': ответ ' + r.status) } catch { return '✗ ' + name + ': нет связи' } };
   out.textContent = (await Promise.all([
-    t('Модель', base + '/chat/completions', {method:'POST', headers:{'Content-Type':'application/json', Authorization:'Bearer check'}, body:'{}'}, r => r.status < 500 && r.status !== 404),
+    t('Сервис моделей', base + '/models', {}, r => r.status < 500 && r.status !== 404),
+    $('sKey').value.trim() ? t('Ключ', base + (isOR() ? '/key' : '/models'), {headers:{Authorization:'Bearer ' + $('sKey').value.trim()}}, r => r.ok) : '– Ключ: ещё не вставлен',
     t('Чтение сайтов', 'https://r.jina.ai/https://example.com', {headers:{Accept:'application/json'}}, r => r.ok),
     t('Википедия', 'https://ru.wikipedia.org/w/api.php?action=query&format=json&origin=*', {}, r => r.ok)])).join('\n');
 };
