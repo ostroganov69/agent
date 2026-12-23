@@ -2,7 +2,23 @@
   "name": "agent-cloud",
   "private": true,
   "type": "module",
-  "scripts": { "deploy": "wrangler deploy" },
-  "dependencies": { "@cloudflare/puppeteer": "^2.0.0" },
-  "devDependencies": { "wrangler": "^4.0.0" }
+  "scripts": {
+    "deploy": "wrangler deploy"
+  },
+  "dependencies": {
+    "@cloudflare/puppeteer": "^2.0.0"
+  },
+  "devDependencies": {
+    "wrangler": "^4.0.0"
+  },
+  "cloudflare": {
+    "bindings": {
+      "ACCESS_PASSWORD": {
+        "description": "Придумай пароль от своего облака, не короче 12 символов. Его же введёшь в приложении Агент."
+      },
+      "MODEL_KEY": {
+        "description": "Ключ OpenRouter, начинается с sk-or-"
+      }
+    }
+  }
 }
