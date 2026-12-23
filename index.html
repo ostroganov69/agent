@@ -66,6 +66,7 @@ form.bar{padding:10px 20px calc(14px + env(safe-area-inset-bottom))}
 .act button.go{background:var(--main);color:var(--on-main);font-weight:600;padding:8px 18px}
 #chips{display:flex;flex-wrap:wrap;gap:8px;padding-bottom:8px}#chips:empty{display:none}
 #chips button{background:var(--panel);font-size:15px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#cloudRow{align-items:center;gap:8px;padding-bottom:8px;font-size:15px;color:var(--soft)}#cloudRow:not([hidden]){display:flex}#cloudRow input{width:22px;height:22px;accent-color:var(--main)}
 #clip{background:var(--panel);color:var(--main)}
 #checkOut{white-space:pre-wrap}
 dialog{border:0;border-radius:20px;background:var(--bg);color:var(--ink);width:min(600px,94vw);max-height:90dvh;padding:24px;overflow:auto}
@@ -92,6 +93,7 @@ dialog small{color:var(--soft);font-size:14px;display:block;margin-top:4px;font-
 <div class="app">
   <aside id="side" aria-label="Дела и память">
     <h2 style="margin-top:0">Дела</h2><ul id="tasks"></ul>
+    <div id="cloudBox" hidden><h2>Облачные задачи</h2><ul id="cloud"></ul><ul id="plans"></ul></div>
     <h2>Мои сайты</h2><ul id="sites"></ul><button class="quiet" type="button" id="addSite" style="padding-left:0">Добавить сайт</button>
     <h2>Вкладки агента</h2><ul id="tabs"></ul>
     <h2>Что я о тебе помню</h2><ul id="memory"></ul>
@@ -105,7 +107,8 @@ dialog small{color:var(--soft);font-size:14px;display:block;margin-top:4px;font-
       <button id="setBtn" class="quiet" type="button">Настройки</button>
     </header>
     <div id="log"><div class="col" id="msgs" aria-live="polite"></div></div>
-    <form class="bar" id="form"><div id="chips"></div><div class="col">
+    <form class="bar" id="form"><div id="chips"></div>
+      <label id="cloudRow" class="col" hidden><input id="inCloud" type="checkbox"> Делать в облаке, айпад можно закрыть</label><div class="col">
       <button class="round" id="clip" type="button" aria-label="Добавить фото или файл"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
       <input id="files" type="file" multiple hidden accept="image/*,application/pdf,text/*,.md,.csv,.json">
       <button class="round" id="mic" type="button" aria-label="Говорить"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="9" y="2.5" width="6" height="12" rx="3"/><path d="M5 11.5a7 7 0 0 0 14 0M12 18.5V22"/></svg></button>
@@ -126,6 +129,9 @@ dialog small{color:var(--soft);font-size:14px;display:block;margin-top:4px;font-
       <small>openrouter/free сам выбирает бесплатную модель. Любую другую можно вписать по названию.</small></label>
     <label>Адрес API<input id="sBase" type="url" autocapitalize="off" autocomplete="off">
       <small>Подойдёт сервис, совместимый с OpenAI и разрешающий запросы из браузера.</small></label>
+    <label>Адрес облака<input id="sCloud" type="url" autocapitalize="off" autocomplete="off" placeholder="https://agent-cloud.….workers.dev"></label>
+    <label>Пароль облака<input id="sCloudPw" type="password" autocomplete="off" autocapitalize="off" spellcheck="false">
+      <small>Тот же, что ACCESS_PASSWORD в Cloudflare.</small></label>
     <label>Лимит страниц при обходе сайта<input id="sPages" type="number" inputmode="numeric" min="0">
       <small>0 — без лимита.</small></label>
     <label>Лимит шагов на задачу<input id="sSteps" type="number" inputmode="numeric" min="0">
@@ -148,7 +154,7 @@ dialog small{color:var(--soft);font-size:14px;display:block;margin-top:4px;font-
 'use strict';
 const $ = id => document.getElementById(id);
 const DEF = {
-  cfg: {name:'Агент', rules:'Говори по-русски, коротко и по делу. Сначала вывод, потом детали.', key:'', model:'openrouter/free', base:'https://openrouter.ai/api/v1', web:false, speak:false, psi:'', jina:'', pages:0, steps:0},
+  cfg: {name:'Агент', rules:'Говори по-русски, коротко и по делу. Сначала вывод, потом детали.', key:'', model:'openrouter/free', base:'https://openrouter.ai/api/v1', web:false, speak:false, psi:'', jina:'', pages:0, steps:0, cloud:'', cloudPw:'', inCloud:false},
   chat: [], tasks: [], memory: [], notes: [], tabs: [], sites: []
 };
 const read = (k, d) => { try { return JSON.parse(localStorage.getItem('agent.' + k)) ?? d } catch { return d } };
@@ -401,6 +407,7 @@ async function ask(text) {
   const files = picked;
   if (!text && files.length) text = 'Посмотри и объясни, что здесь важно.';
   if (!text || busy) return;
+  if (S.cfg.inCloud && S.cfg.cloud) return cloudAsk(text, files);
   if (!S.cfg.key) { openSettings(); return }
   $('text').value = ''; grow();
   picked = []; chips();
@@ -510,7 +517,7 @@ function side() {
   fill('tabs', S.tabs, 'Здесь будут открытые сайты', t => { const l = el('li'), s = el('span'), a = el('a', '', t.text); if (/^https?:/i.test(t.url)) a.href = t.url; a.target = '_blank'; a.rel = 'noopener noreferrer'; a.style.color = 'var(--main)'; s.append(a); l.append(s, del('tabs', t)); return l });
   fill('sites', S.sites, 'Добавь сайт и называй его голосом', t => { const l = el('li'), sp = el('span'), b = el('button', 'quiet', t.text); b.type = 'button'; b.title = t.url; b.style.cssText = 'width:100%;text-align:left;font-size:16px;color:var(--main)'; b.onclick = () => { $('text').value = `Просмотри сайт ${t.text} и найди ошибки`; grow(); $('side').classList.remove('open'); $('text').focus() }; sp.append(b); l.append(sp, del('sites', t)); return l });
   fill('memory', S.memory, 'Скажи «запомни, что…»', m => { const l = el('li'); l.append(el('span', '', m.text), del('memory', m)); return l });
-  fill('notes', S.notes, 'Заметок пока нет', n => { const l = el('li'), s = el('span'), b = el('button', 'quiet', n.title); b.type = 'button'; b.style.cssText = 'width:100%;text-align:left;font-size:16px;color:var(--main)'; b.onclick = () => { $('noteTitle').textContent = n.title; $('noteBody').innerHTML = md(n.text); $('noteCopy').textContent = 'Скопировать'; $('noteCopy').onclick = () => navigator.clipboard.writeText(n.text).then(() => $('noteCopy').textContent = 'Скопировано', () => $('noteCopy').textContent = 'Не вышло, выдели текст'); $('noteDlg').showModal() }; s.append(b); l.append(s, del('notes', n)); return l });
+  fill('notes', S.notes, 'Заметок пока нет', n => { const l = el('li'), s = el('span'), b = el('button', 'quiet', n.title); b.type = 'button'; b.style.cssText = 'width:100%;text-align:left;font-size:16px;color:var(--main)'; b.onclick = () => { openTask = null; $('noteTitle').textContent = n.title; $('noteBody').innerHTML = md(n.text); $('noteCopy').textContent = 'Скопировать'; $('noteCopy').onclick = () => navigator.clipboard.writeText(n.text).then(() => $('noteCopy').textContent = 'Скопировано', () => $('noteCopy').textContent = 'Не вышло, выдели текст'); $('noteDlg').showModal() }; s.append(b); l.append(s, del('notes', n)); return l });
 }
 function controls() {
   $('send').innerHTML = busy ? '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>' : '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20V4M5 11l7-7 7 7"/></svg>';
@@ -518,6 +525,49 @@ function controls() {
   $('mic').disabled = !!busy; $('mic').style.opacity = busy ? .45 : 1; $('newBtn').disabled = !!busy;
 }
 const grow = () => { const t = $('text'); t.style.height = 'auto'; t.style.height = Math.min(t.scrollHeight + 2, 180) + 'px' };
+
+/* ---------- Облако ---------- */
+let cloudTasks = [], cloudTimer = 0, openTask = null;
+async function cloudApi(method, path, body) {
+  let r; try { r = await fetch(S.cfg.cloud + '/api/' + path, {method, headers:{Authorization:'Bearer ' + S.cfg.cloudPw, ...(body ? {'Content-Type':'application/json'} : {})}, body:body && JSON.stringify(body)}) } catch { throw Error('нет связи, проверь адрес') }
+  const d = await r.json().catch(() => ({})); if (!r.ok) throw Error(d.error || 'ошибка ' + r.status); return d;
+}
+async function cloudAsk(text, files) {
+  if (files.length) { alert('Файлы пока разбираю только на айпаде. Сними галочку «Делать в облаке».'); return }
+  $('text').value = ''; grow(); S.chat.push({role:'user', text}); save('chat'); draw();
+  const context = [S.cfg.rules, S.sites.length ? 'Сайты пользователя (имя: адрес): ' + S.sites.map(x => x.text + ': ' + x.url).join('; ') : '', S.memory.length ? 'О пользователе: ' + S.memory.map(m => m.text).join('; ') : ''].filter(Boolean).join('\n');
+  try { const t = await cloudApi('POST', 'tasks', {text, context, zone:Intl.DateTimeFormat().resolvedOptions().timeZone}); S.chat.push({role:'assistant', text:'Взял в работу в облаке. Айпад можно закрыть, ответ появится здесь.', cloud:t.id}) }
+  catch (e) { S.chat.push({role:'assistant', err:true, text:'Облако: ' + e.message}) }
+  save('chat'); draw(); cloudRefresh();
+}
+const STATE = {running:'работает', approval:'ждёт твоего решения', done:'готово', error:'ошибка', stopped:'остановлено'};
+async function cloudRefresh() {
+  clearTimeout(cloudTimer); if (!S.cfg.cloud || document.hidden) return;
+  try {
+    const [tasks, plans] = await Promise.all([cloudApi('GET', 'tasks'), cloudApi('GET', 'schedules')]); cloudTasks = tasks; let changed = false;
+    for (const m of S.chat) if (m.cloud) { const t = tasks.find(x => x.id === m.cloud); if (t && !['running','approval'].includes(t.status)) { delete m.cloud; m.text = t.answer || t.error || 'Остановлено.'; m.err = t.status === 'error'; m.sources = t.sources; changed = true; if (S.cfg.speak && t.answer) speak(t.answer) } }
+    if (changed) { save('chat'); if (!busy) draw() }
+    $('cloud').replaceChildren(...tasks.slice(0, 30).map(t => { const l = el('li'), sp = el('span'), b = el('button', 'quiet', t.text.slice(0, 90)); b.type = 'button'; b.style.cssText = 'width:100%;text-align:left;font-size:16px;color:var(--main)'; b.onclick = () => showTask(t.id); b.append(el('small', '', STATE[t.status] + (t.status === 'running' && (t.waiting || t.progress) ? ': ' + (t.waiting || t.progress) : ''))); b.lastChild.style.cssText = 'display:block;color:var(--soft);font-weight:400'; sp.append(b); l.append(sp); return l }));
+    if (!tasks.length) $('cloud').append(el('p', 'empty', 'Задач пока нет'));
+    $('plans').replaceChildren(...plans.map(p => { const l = el('li'), x = el('button', '', '×'); x.type = 'button'; x.setAttribute('aria-label', 'Удалить расписание: ' + p.text); x.onclick = async () => { if (confirm('Удалить расписание?')) { try { await cloudApi('DELETE', 'schedules/' + p.id) } catch (e) { alert(e.message) } cloudRefresh() } }; l.append(el('span', '', `${p.daily ? 'Каждый день в ' + p.daily : 'Каждые ' + p.hours + ' ч'}: ${p.text}`), x); return l }));
+    if (openTask && $('noteDlg').open) { const t = tasks.find(x => x.id === openTask.id); if (t && t.updated !== openTask.updated) showTask(t.id) }
+  } catch (e) { $('cloud').replaceChildren(el('p', 'empty', 'Облако: ' + e.message)) }
+  cloudTimer = setTimeout(cloudRefresh, cloudTasks.some(t => ['running','approval'].includes(t.status)) ? 5000 : 60000);
+}
+function showTask(id) {
+  const t = cloudTasks.find(x => x.id === id); if (!t) return; openTask = t;
+  $('noteTitle').textContent = STATE[t.status][0].toUpperCase() + STATE[t.status].slice(1);
+  const body = $('noteBody'); body.replaceChildren(el('p', 'steps', t.text)); const d = el('div'); d.innerHTML = md(t.answer || t.error || t.waiting || t.progress || ''); body.append(d);
+  const btn = (label, act) => { const b = el('button', act === 'approve' ? 'fill' : 'line', label); b.type = 'button'; b.onclick = async () => { try { await cloudApi('POST', `tasks/${id}/${act}`, {}); $('noteDlg').close() } catch (e) { alert(e.message) } cloudRefresh() }; return b };
+  const row = el('div', 'row');
+  if (t.status === 'approval') { body.append(el('p', '', `Агент хочет нажать «${t.pending.text || 'кнопку без названия'}» на странице ${t.pending.url}`)); row.append(btn('Разрешить', 'approve'), btn('Запретить', 'deny')) }
+  if (['running','approval'].includes(t.status)) row.append(btn('Стоп', 'stop'));
+  body.append(row); $('noteCopy').textContent = 'Скопировать'; $('noteCopy').onclick = () => navigator.clipboard.writeText(t.answer || t.text).then(() => $('noteCopy').textContent = 'Скопировано', () => {});
+  if (!$('noteDlg').open) $('noteDlg').showModal();
+}
+function cloudUi() { $('cloudBox').hidden = $('cloudRow').hidden = !S.cfg.cloud; $('inCloud').checked = S.cfg.inCloud }
+$('inCloud').onchange = e => { S.cfg.inCloud = e.target.checked; save('cfg') };
+document.addEventListener('visibilitychange', cloudRefresh);
 
 /* ---------- Фото и файлы ---------- */
 let picked = [];
@@ -551,7 +601,7 @@ let rec = null;
 function keyboardDictation() { $('text').placeholder = 'Нажми микрофон на клавиатуре и говори'; $('text').focus() }
 function listen() {
   if (rec) { rec.stop(); return }
-  if (!S.cfg.key) { openSettings(); return }
+  if (!S.cfg.key && !S.cfg.inCloud) { openSettings(); return }
   window.speechSynthesis?.cancel();
   if (!SR) return keyboardDictation();
   let heard = '', failed = false;
@@ -570,7 +620,7 @@ function speak(t) {
 
 /* ---------- Настройки ---------- */
 function openSettings() {
-  const c = S.cfg; $('sName').value = c.name; $('sRules').value = c.rules; $('sKey').value = c.key; $('sModel').value = c.model; $('sBase').value = c.base; $('sPsi').value = c.psi; $('sJina').value = c.jina; $('sPages').value = c.pages; $('sSteps').value = c.steps; $('sWeb').checked = c.web; $('sSpeak').checked = c.speak;
+  const c = S.cfg; $('sName').value = c.name; $('sRules').value = c.rules; $('sKey').value = c.key; $('sModel').value = c.model; $('sBase').value = c.base; $('sPsi').value = c.psi; $('sJina').value = c.jina; $('sPages').value = c.pages; $('sCloud').value = c.cloud; $('sCloudPw').value = c.cloudPw; $('sSteps').value = c.steps; $('sWeb').checked = c.web; $('sSpeak').checked = c.speak;
   $('settings').showModal();
   if (isOR() && !$('models').children.length) fetch(c.base.replace(/\/+$/, '') + '/models').then(r => r.json()).then(d => {
     for (const m of d.data || []) if (m.supported_parameters?.includes('tools')) { const o = el('option'); o.value = m.id; $('models').append(o) }
@@ -580,13 +630,16 @@ $('setForm').onsubmit = e => {
   e.preventDefault();
   let base = $('sBase').value.trim() || DEF.cfg.base;
   if (!/^https:\/\//i.test(base)) { alert('Адрес API должен начинаться с https://'); return }
-  S.cfg = {name:$('sName').value.trim() || 'Агент', rules:$('sRules').value.trim(), key:$('sKey').value.trim(), model:$('sModel').value.trim() || DEF.cfg.model, base, psi:$('sPsi').value.trim(), jina:$('sJina').value.trim(), pages:Math.max(0, parseInt($('sPages').value) || 0), steps:Math.max(0, parseInt($('sSteps').value) || 0), web:$('sWeb').checked, speak:$('sSpeak').checked};
-  save('cfg'); $('settings').close(); draw();
+  const cloud = $('sCloud').value.trim().replace(/\/+$/, '');
+  if (cloud && !/^https:\/\//i.test(cloud)) { alert('Адрес облака должен начинаться с https://'); return }
+  S.cfg = {cloud, cloudPw:$('sCloudPw').value.trim(), inCloud:cloud ? (S.cfg.cloud ? S.cfg.inCloud : true) : false, name:$('sName').value.trim() || 'Агент', rules:$('sRules').value.trim(), key:$('sKey').value.trim(), model:$('sModel').value.trim() || DEF.cfg.model, base, psi:$('sPsi').value.trim(), jina:$('sJina').value.trim(), pages:Math.max(0, parseInt($('sPages').value) || 0), steps:Math.max(0, parseInt($('sSteps').value) || 0), web:$('sWeb').checked, speak:$('sSpeak').checked};
+  save('cfg'); $('settings').close(); draw(); cloudUi();
+  if (cloud) cloudApi('POST', 'settings', {model:S.cfg.model, base:S.cfg.base, steps:S.cfg.steps, pages:S.cfg.pages}).then(cloudRefresh, e => alert('Облако: ' + e.message));
 };
 $('closeSet').onclick = () => $('settings').close();
 $('noteClose').onclick = () => $('noteDlg').close();
 $('export').onclick = () => {
-  const {key, psi, jina, ...cfg} = S.cfg, a = el('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify({...S, cfg}, (n, v) => n === 'files' ? undefined : v, 1)], {type:'application/json'}));
+  const {key, psi, jina, cloudPw, ...cfg} = S.cfg, a = el('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify({...S, cfg}, (n, v) => n === 'files' ? undefined : v, 1)], {type:'application/json'}));
   a.download = 'agent-backup.json'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
 };
 $('importBtn').onclick = () => $('importFile').click();
@@ -628,7 +681,7 @@ $('newBtn').onclick = () => { if (S.chat.length && !confirm('Очистить ч
 $('sideBtn').onclick = e => { e.stopPropagation(); $('side').classList.toggle('open') };
 $('log').onclick = () => $('side').classList.remove('open');
 document.addEventListener('click', e => { if (!$('side').contains(e.target) && e.target.isConnected) $('side').classList.remove('open') });
-controls(); side(); draw();
+controls(); side(); draw(); cloudUi(); cloudRefresh();
 </script>
 </body>
 </html>

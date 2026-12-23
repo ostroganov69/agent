@@ -1,0 +1,8 @@
+{
+  "name": "agent-cloud",
+  "private": true,
+  "type": "module",
+  "scripts": { "deploy": "wrangler deploy" },
+  "dependencies": { "@cloudflare/puppeteer": "^2.0.0" },
+  "devDependencies": { "wrangler": "^4.0.0" }
+}

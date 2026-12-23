@@ -1,0 +1,11 @@
+{
+  "name": "agent-cloud",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "browser": { "binding": "BROWSER" },
+  "durable_objects": { "bindings": [{ "name": "AGENT", "class_name": "Agent" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Agent"] }],
+  "vars": { "ORIGIN": "https://ostroganov69.github.io" }
+  // Секреты ACCESS_PASSWORD и MODEL_KEY добавляются в панели Cloudflare, не здесь: этот файл публичный.
+}
